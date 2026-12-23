@@ -1,0 +1,35 @@
+Fichiers à placer dans le dossier voix/
+
+intro.mp3 : Allô ? Ici Grelot ! L’arcade du Père Noël vient de planter. Pas d’arcade, pas de traîneau ! Regardez l’écran !
+aide_intro.mp3 : Vous êtes prêts ?
+boules.mp3 : J’ai échappé les boules qui cachent le premier secret.
+aide_boules.mp3 : Fouillez partout !
+indice_boules_1.mp3 : Cherchez des choses rondes.
+indice_boules_2.mp3 : Le sapin à la télé donne un ordre.
+indice_boules_3.mp3 : Placez les lettres de haut en bas selon les couleurs.
+piano.mp3 : Piano ! Le froid a transformé les notes en dessins.
+aide_piano.mp3 : Doucement avec ce vieux piano.
+indice_piano_1.mp3 : Les dessins ont des jumeaux sur le piano.
+indice_piano_2.mp3 : Une ligne à la fois.
+indice_piano_3.mp3 : Commencez par flocon, trois fois.
+rennes.mp3 : Vive le vent ! Maintenant, faites danser mes rennes.
+aide_rennes.mp3 : Placez les rennes en ligne avant de danser.
+indice_rennes_1.mp3 : Qui est devant ? Qui est derrière ?
+indice_rennes_2.mp3 : Placez Éclair, Danseur et Comète en premier.
+indice_rennes_3.mp3 : Furie est cinquième. Tornade passe avant Cupidon.
+hotte.mp3 : Chut ! La hotte a avalé des sons.
+aide_hotte.mp3 : Ouvrez grand les oreilles.
+indice_hotte_1.mp3 : Comptez chaque sorte d’image.
+indice_hotte_2.mp3 : Les sons donnent l’ordre des chiffres.
+indice_hotte_3.mp3 : Train, Père Noël, cloche : comptez-les dans cet ordre.
+finale.mp3 : La boîte est ouverte ! Trouvez la grande étoile.
+aide_finale.mp3 : Vos cartes ont deux côtés.
+indice_finale_1.mp3 : Les cartes forment une image.
+indice_finale_2.mp3 : Le X cache quelque chose.
+indice_finale_3.mp3 : L’étoile au sapin, puis lisez le dos des cartes.
+victoire.mp3 : Le traîneau décolle ! Vous avez sauvé Noël !
+aide_victoire.mp3 : Bravo !
+temps_10.mp3 : La moitié du temps ! Le Père Noël met ses bottes.
+temps_5.mp3 : Cinq minutes ! Il cherche ses mitaines !
+temps_1.mp3 : Il est dans le traîneau ! Vite !
+temps_fin.mp3 : Le Père Noël accepte de patienter. Terminez la mission !

@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>L’Arcade secrète du pôle Nord — Contrôle</title>
+<style>
+:root{--nuit:#10243f;--carte:#1b3a5f;--givre:#eaf4ff;--or:#ffc94d;--houx:#2f9e6e;--canne:#e4475b}
+*{box-sizing:border-box}body{margin:0;background:var(--nuit);color:var(--givre);font:16px/1.4 "Trebuchet MS",sans-serif;padding:16px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+h1{margin:0;font:700 24px Georgia,serif}h2{margin:0 0 8px;font-size:17px;color:var(--or)}
+#temps{font:700 56px Georgia,serif;color:var(--or)}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin-top:12px}
+section{background:var(--carte);border-radius:10px;padding:14px}
+button{font:inherit;padding:9px 12px;margin:3px;border:0;border-radius:6px;background:var(--givre);color:var(--nuit);cursor:pointer}
+button.ok{background:var(--houx);color:#fff}button.stop{background:var(--canne);color:#fff}
+button.alerte{background:var(--or)}
+li{padding:3px 0;opacity:.55}li.actif{opacity:1;color:var(--or);font-weight:700}
+#journal{max-height:170px;overflow:auto;font-size:14px}#dit{font-size:18px;min-height:52px}
+</style></head><body>
+<header><h1>L’Arcade secrète du pôle Nord</h1><div id="temps">20:00</div>
+<div><button class="ok" onclick="demarrer()">Démarrer la partie</button><button class="stop" onclick="reinit()">Réinitialiser</button></div></header>
+<main>
+<section><h2>Appareils</h2>
+<button onclick="ouvrir('tv')">Ouvrir l’écran télé</button><button onclick="ouvrir('proj')">Ouvrir le projecteur</button>
+<button id="bMidi" onclick="midi()">Connecter le piano</button><button id="bEsp" onclick="esp()">Connecter l’ESP32</button>
+<button id="bTapis" onclick="calibrer()">Calibrer le tapis</button>
+<p id="etat">Branche tout, puis connecte chaque appareil.</p></section>
+<section><h2>Caméra (jetons)</h2>
+<button id="bCam" onclick="camera()">Connecter la caméra</button><button onclick="calibrerCam()">Calibrer</button>
+<button id="bSol" onclick="solutionCam()">Enregistrer la solution</button><br>Nombre de jetons <input id="nb" type="number" value="5" min="1" max="8" style="width:60px">
+<p id="vu">Caméra non connectée.</p><canvas id="vue" style="width:100%"></canvas><video id="video" muted playsinline hidden></video></section>
+<section><h2>Étapes</h2><ol id="etapes"></ol>
+<button class="ok" onclick="suivant()">Valider l’étape</button><button onclick="precedent()">Revenir</button></section>
+<section><h2>Grelot</h2><p id="dit"></p>
+<button id="bIndice" onclick="indice()">Donner un indice</button><button onclick="parler('dit:'+etape)">Répéter</button>
+<button onclick="parler('aide:'+etape)">Encouragement</button>
+<p><button onclick="hotte()">Jouer la hotte à sons</button>
+<button onclick="arreter()">Arrêter</button><br>
+Répétitions <input id="fois" type="number" value="2" min="1" style="width:60px">
+Pause entre les sons (s) <input id="sons" type="number" value="1.5" min="0" step="0.5" style="width:60px">
+Pause entre les répétitions (s) <input id="pause" type="number" value="8" min="0" style="width:60px"><button onclick="cloche()">Son de réussite</button></p></section>
+<section><h2>Journal</h2><div id="journal"></div></section>
+</main>
+<script>
+const E=[
+{nom:"En attente",dit:"",aide:"",i:[]},
+{nom:"Introduction",dit:"Allô ? Ici Grelot ! L’arcade du Père Noël vient de planter. Pas d’arcade, pas de traîneau ! Regardez l’écran !",aide:"Vous êtes prêts ?",i:[]},
+{nom:"1. Les boules perdues",dit:"J’ai échappé les boules qui cachent le premier secret.",aide:"Fouillez partout !",i:["Cherchez des choses rondes.","Le sapin à la télé donne un ordre.","Placez les lettres de haut en bas selon les couleurs."]},
+{nom:"2. La mélodie gelée",dit:"Piano ! Le froid a transformé les notes en dessins.",aide:"Doucement avec ce vieux piano.",i:["Les dessins ont des jumeaux sur le piano.","Une ligne à la fois.","Commencez par flocon, trois fois."]},
+{nom:"3. Les rennes",dit:"Vive le vent ! Maintenant, faites danser mes rennes.",aide:"Placez les rennes en ligne avant de danser.",i:["Qui est devant ? Qui est derrière ?","Placez Éclair, Danseur et Comète en premier.","Furie est cinquième. Tornade passe avant Cupidon."]},
+{nom:"4. La hotte à sons",dit:"Chut ! La hotte a avalé des sons.",aide:"Ouvrez grand les oreilles.",i:["Comptez chaque sorte d’image.","Les sons donnent l’ordre des chiffres.","Train, Père Noël, cloche : comptez-les dans cet ordre."]},
+{nom:"Finale",dit:"La boîte est ouverte ! Trouvez la grande étoile.",aide:"Vos cartes ont deux côtés.",i:["Les cartes forment une image.","Le X cache quelque chose.","L’étoile au sapin, puis lisez le dos des cartes."]},
+{nom:"Victoire",dit:"Le traîneau décolle ! Vous avez sauvé Noël !",aide:"Bravo !",i:[]}];
+const $=id=>document.getElementById(id);
+let etape=0,n=0,reste=1200,horloge=null,fen={},port=null,actx,notes=[],pas=[],carte={},aCal=[],avant=new Set(),dernier=Date.now();
+
+function log(t){$('journal').insertAdjacentHTML('afterbegin','<div>'+new Date().toLocaleTimeString('fr-CA')+' — '+t+'</div>')}
+const AUTRES={temps_10:"La moitié du temps ! Le Père Noël met ses bottes.",temps_5:"Cinq minutes ! Il cherche ses mitaines !",temps_1:"Il est dans le traîneau ! Vite !",temps_fin:"Le Père Noël accepte de patienter. Terminez la mission !"};
+const CLES=['','intro','boules','piano','rennes','hotte','finale','victoire'];
+let voix;
+function parler(cle){const[type,e,i]=cle.split(':');const t=type=='dit'?E[e].dit:type=='aide'?E[e].aide:type=='indice'?E[e].i[i]:AUTRES[type];if(!t)return;
+const nom=type=='dit'?CLES[e]:type=='aide'?'aide_'+CLES[e]:type=='indice'?'indice_'+CLES[e]+'_'+(+i+1):type;
+$('dit').textContent=t;voix?.pause();speechSynthesis.cancel();const a=voix=new Audio('voix/'+nom+'.mp3');
+a.onerror=()=>{if(a!==voix)return;log('MP3 manquant : voix/'+nom+'.mp3 (voix Windows)');const u=new SpeechSynthesisUtterance(t);u.lang='fr-CA';u.pitch=1.6;speechSynthesis.speak(u)};
+a.play().catch(()=>{})}
+function aller(x){etape=Math.max(0,Math.min(7,x));n=0;notes=[];pas=[];dernier=Date.now();rendre();parler("dit:"+etape);log(E[etape].nom);if(etape==7){clearInterval(horloge);envoyer('LED 1')}}
+function suivant(){if(etape>1&&etape<7)cloche();setTimeout(()=>aller(etape+1),etape>1?900:0)}
+function precedent(){aller(etape-1)}
+let attente=false;
+function auto(){if(attente)return;attente=true;const e=etape;cloche();setTimeout(()=>{attente=false;if(etape==e)aller(e+1)},900)}
+function indice(){const l=E[etape].i;if(!l.length)return;parler('indice:'+etape+':'+Math.min(n++,l.length-1));dernier=Date.now()}
+function demarrer(){son();clearInterval(horloge);reste=1200;aller(1);horloge=setInterval(()=>{reste--;temps();
+if(reste==600)parler('temps_10');
+if(reste==300)parler('temps_5');
+if(reste==60)parler('temps_1');
+if(reste<=0){clearInterval(horloge);parler('temps_fin')}},1000)}
+function reinit(){if(!this.sur&&etape&&etape<7){window.sur=true;log('Clique encore sur Réinitialiser pour confirmer.');setTimeout(()=>window.sur=false,3000);return}window.sur=false;clearInterval(horloge);reste=1200;temps();envoyer('LED 0');aller(0)}
+function mmss(){return String(Math.floor(reste/60)).padStart(2,'0')+':'+String(reste%60).padStart(2,'0')}
+function temps(){$('temps').textContent=mmss();for(const f of Object.values(fen)){const t=!f.closed&&f.document.getElementById('t');if(t)t.textContent=mmss()}}
+
+const boules=`<svg viewBox="0 0 600 660" role="img" aria-label="Sapin avec quatre boules colorées" style="display:block;margin:auto;width:min(95%,76vh);height:auto;max-height:80vh">
+<defs>
+ <linearGradient id="vert" x2=".8" y2="1"><stop stop-color="#439665"/><stop offset="1" stop-color="#145438"/></linearGradient>
+ <radialGradient id="rouge" cx=".3" cy=".25"><stop stop-color="#ffaba4"/><stop offset=".4" stop-color="#e4475b"/><stop offset="1" stop-color="#9d223b"/></radialGradient>
+ <radialGradient id="bleu" cx=".3" cy=".25"><stop stop-color="#b4d8ff"/><stop offset=".4" stop-color="#3b82f6"/><stop offset="1" stop-color="#1746a1"/></radialGradient>
+ <radialGradient id="jade" cx=".3" cy=".25"><stop stop-color="#c0ffda"/><stop offset=".4" stop-color="#2f9e6e"/><stop offset="1" stop-color="#126044"/></radialGradient>
+ <radialGradient id="or" cx=".3" cy=".25"><stop stop-color="#fff5bd"/><stop offset=".4" stop-color="#ffc94d"/><stop offset="1" stop-color="#b37b13"/></radialGradient>
+</defs>
+<ellipse cx="300" cy="637" rx="230" ry="17" fill="#c7ddec" opacity=".4"/>
+<path d="M275 530H325L334 635H266Z" fill="#80533a"/>
+<g fill="url(#vert)" stroke="#123f30" stroke-width="3" stroke-linejoin="round">
+ <path d="M300 55 Q252 178 105 290 L151 280 128 312 Q300 276 472 312 L449 280 495 290 Q348 178 300 55Z"/>
+ <path d="M300 142 Q232 267 63 388 L116 374 87 412 Q300 370 513 412 L484 374 537 388 Q368 267 300 142Z"/>
+ <path d="M300 238 Q207 385 31 489 L91 479 55 515 Q300 478 545 515 L509 479 569 489 Q393 385 300 238Z"/>
+ <path d="M300 341 Q191 489 15 585 L73 576 43 609 Q300 577 557 609 L527 576 585 585 Q409 489 300 341Z"/>
+ <path d="M300 55 Q269 146 183 219 L223 209 205 232 Q300 208 395 232 L377 209 417 219 Q331 146 300 55Z"/>
+</g>
+<g fill="none" stroke="#b6dcc9" stroke-width="7" stroke-linecap="round" opacity=".8">
+ <path d="M194 216 Q216 218 239 208 M360 208 Q383 218 404 216"/>
+ <path d="M104 397 Q138 396 169 386 M432 387 Q468 400 500 398"/>
+ <path d="M66 501 Q106 504 146 493 M457 493 Q493 505 532 501"/>
+ <path d="M55 595 Q110 599 155 589 M445 589 Q490 599 545 595"/>
+</g>
+${[[300,155,'rouge'],[238,282,'bleu'],[368,402,'jade'],[227,526,'or']].map(([x,y,c])=>`<g transform="translate(${x} ${y})"><path d="M0 -36V-25" stroke="#e8c986" stroke-width="3"/><rect x="-8" y="-27" width="16" height="10" rx="3" fill="#e8c986"/><circle cy="5" r="25" fill="url(#${c})" stroke="#f4db9f" stroke-width="2"/><ellipse cx="-9" cy="-4" rx="5" ry="8" fill="white" opacity=".48"/></g>`).join('')}
+</svg>`;
+const rennes=[['Comète','←'],['Furie','→'],['Éclair','↑'],['Cupidon','←'],['Danseur','↓'],['Tornade','↑']].map(r=>`<div style="display:inline-block;margin:2vw;font-size:4vw">🦌<br>${r[0]}<br><b style="font-size:8vw">${r[1]}</b></div>`).join('');
+let consigne='';
+const CSS=`.fete{position:relative;width:100%;height:100%;min-height:96vh;overflow:hidden}
+.proj .fete{min-height:0;flex:1}
+.fete span{position:absolute;line-height:1}
+.neige{top:-8%;animation:tombe linear infinite}@keyframes tombe{to{top:105%;transform:translateX(6vw) rotate(360deg)}}
+.lampe{top:2%;width:2.2vw;height:2.2vw;border-radius:50%;animation:clignote 1.4s ease-in-out infinite alternate}@keyframes clignote{from{opacity:.25}to{opacity:1;box-shadow:0 0 3vw currentColor}}
+.traineau{top:18%;left:-35%;font-size:7vmin;white-space:nowrap;animation:vole 14s linear infinite}@keyframes vole{50%{transform:translateY(-6vh)}to{left:110%}}
+.centre{left:0;right:0;bottom:8%;font:700 7vmin Georgia;color:#ffc94d}.centre b{display:block;font-size:24vmin;animation:danse 2s ease-in-out infinite alternate}@keyframes danse{from{transform:rotate(-5deg)}to{transform:rotate(5deg) scale(1.08)}}`;
+function fete(){let h='';
+for(let i=0;i<40;i++)h+=`<span class="neige" style="left:${Math.random()*100}%;font-size:${1+Math.random()*3}vmin;animation-duration:${5+Math.random()*8}s;animation-delay:-${Math.random()*12}s">❄</span>`;
+for(let i=0;i<20;i++){const c=['#e4475b','#ffc94d','#2f9e6e','#3b82f6'][i%4];h+=`<span class="lampe" style="left:${i*5+1}%;background:${c};color:${c};animation-delay:${i%4*.3}s"></span>`}
+const fin=etape==7;
+return `<div class="fete">${h}<span class="traineau">${fin?'✨🎁✨':''}🦌🦌🦌🛷🎅</span><span class="centre"><b>${fin?'🎆🎄🎆':'🎄'}</b>${fin?'Noël est sauvé !':etape?'':'L’Arcade secrète'}</span></div>`}
+function contenu(q){
+ const titre=['L’Arcade secrète','⚠️ Arcade en panne','Les boules perdues','La mélodie gelée','Les rennes','La hotte à sons','La grande étoile','🎅🛷✨ Noël est sauvé !'][etape];
+ let c='';
+ if(consigne)c=`<div style="margin:auto;padding:3vw;font:700 min(5vw,7vh) Georgia">${consigne}</div>`;
+ else if(!((q=='tv'&&(etape==2||etape==4))||(q=='proj'&&(etape==4||etape==5))))c=fete();
+ if(!consigne&&q=='tv'&&etape==2)c=boules;
+ if(!consigne&&q=='tv'&&etape==4)c=rennes;
+ if(!consigne&&q=='proj'&&etape==4)c='<div style="margin:auto;display:flex;gap:2vw">'+Array.from({length:6},(_,i)=>'<span style="width:13vw;font:700 min(11vw,30vh)/1.3 sans-serif;border:.4vw solid #ffc94d;border-radius:1vw;color:#ffc94d">'+({h:'↑',b:'↓',g:'←',d:'→'}[pas[i]]||'·')+'</span>').join('')+'</div>';
+ if(!consigne&&q=='proj'&&etape==5){
+  const images=['🚂','🔔','🎅','🚂','🔔','🚂','🔔','🎅','🚂','🔔','🚂'];
+  const positions=[[8,12],[29,8],[53,15],[76,8],[90,25],[16,36],[39,31],[63,38],[82,47],[9,65],[31,58],[52,72]];
+  c='<div style="position:relative;flex:1;min-height:0;width:100%">'+images.map((im,i)=>'<span style="position:absolute;left:'+positions[i][0]+'%;top:'+positions[i][1]+'%;transform:translate(-50%,-50%);font-size:min(5vw,5vh,80px);line-height:1">'+im+'</span>').join('')+'</div>';
+ }
+ if(q=='proj')return `<div style="position:fixed;left:0;bottom:0;width:100%;height:min(100vh,${Math.round((fen.proj?.screen.height || screen.height)/2)}px);box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden">${c}</div>`;
+ return c}
+function rendre(){$('etapes').innerHTML=E.slice(1).map((e,i)=>`<li class="${i+1==etape?'actif':''}">${e.nom}</li>`).join('');if(!etape)$('dit').textContent='';if(consigne)$('etat').innerHTML=consigne;
+for(const [q,f] of Object.entries(fen))if(!f.closed)f.document.body.innerHTML=contenu(q)}
+function ouvrir(q){const f=window.open('',q,'width=900,height=800');if(!f){log('Autorise les fenêtres pop-up.');return}fen[q]=f;f.document.title=q=='tv'?'Télé':'Projecteur';
+f.document.body.style.cssText='background:#10243f;color:#eaf4ff;text-align:center;font-family:Trebuchet MS';f.document.body.className=q;f.document.head.insertAdjacentHTML('beforeend','<style>'+CSS+'</style>');f.document.body.style.margin=0;f.document.body.onclick=()=>f.document.documentElement.requestFullscreen();rendre()}
+
+function son(){actx=actx||new AudioContext();actx.resume()}
+function bip(f,d,quand=0,type='sine',vol=.3){son();const o=actx.createOscillator(),g=actx.createGain(),t=actx.currentTime+quand;o.type=type;o.frequency.value=f;g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(actx.destination);o.start(t);o.stop(t+d)}
+function cloche(){[784,988,1319].forEach((f,i)=>bip(f,.6,i*.15))}
+let tour=0, audio;
+const FICHIERS={T:'train.mp3',H:'hoho.mp3',C:'cloche.mp3'};
+const attendre=s=>new Promise(r=>setTimeout(r,s*1000));
+
+function jouer(f){return new Promise(r=>{
+  audio=new Audio(f);
+  audio.onended=r;
+  audio.onerror=()=>{log('Fichier introuvable : '+f);r()};
+  audio.play().catch(r);
+})}
+
+function arreter(){tour++;audio?.pause()}
+
+async function hotte(){
+  arreter();
+  const moi=tour, fois=+$('fois').value;
+  for(let i=0;i<fois;i++){
+    for(const x of 'THC'){
+      if(moi!=tour)return;
+      await jouer(FICHIERS[x]);
+      await attendre(+$('sons').value);
+    }
+    if(i<fois-1) await attendre(+$('pause').value);
+  }
+}
+
+async function midi(){try{const a=await navigator.requestMIDIAccess();const brancher=()=>a.inputs.forEach(e=>e.onmidimessage=note);brancher();a.onstatechange=brancher;
+$('bMidi').className=a.inputs.size?'ok':'';garder('aMidi',1);log('Pianos MIDI détectés : '+a.inputs.size)}catch(e){log('MIDI impossible : '+e.message)}}
+function note(m){const[s,h,v]=m.data;if((s&240)!=144||!v)return;
+const noms=['Do','Do♯','Ré','Ré♯','Mi','Fa','Fa♯','Sol','Sol♯','La','La♯','Si'];
+log('Piano : '+noms[h%12]+(Math.floor(h/12)-1)+' (MIDI '+h+')');
+if(etape!=3)return;
+notes=[...notes,h%12].slice(-11);dernier=Date.now();if(notes.join()=='4,4,4,4,4,4,4,7,0,2,4')auto()}
+
+const DIR=['haut','bas','gauche','droite'];
+const dernierAppuiTapis=new Map();
+function actifs(){const s=new Set();for(const p of navigator.getGamepads()){if(!p)continue;p.buttons.forEach((b,i)=>{if(i>=12&&i<=15&&b.pressed)s.add('b'+i)})}return s}
+function calibrer(){carte={};dernierAppuiTapis.clear();aCal=[...DIR];montrer('Tapis : appuyez sur la flèche '+aCal[0].toUpperCase())}
+setInterval(()=>{const s=actifs();for(const k of s){if(avant.has(k))continue;
+const maintenant=Date.now(), precedentAppui=dernierAppuiTapis.get(k);
+if(precedentAppui!==undefined && maintenant-precedentAppui<3000)continue;
+dernierAppuiTapis.set(k,maintenant);
+log('Tapis : '+(carte[k] ? carte[k]+' ('+k+')' : k));
+
+if(aCal.length){if(carte[k])continue;carte[k]=aCal.shift();if(aCal.length)montrer('Tapis : appuyez sur la flèche '+aCal[0].toUpperCase());else{montrer('Tapis prêt ✔');setTimeout(()=>montrer(''),2000)}if(!aCal.length){$('bTapis').className='ok';garder('tapis',carte)}}
+else if(carte[k]&&etape==4){pas=[...pas,carte[k][0]].slice(-6);dernier=Date.now();if(fen.proj&&!fen.proj.closed)fen.proj.document.body.innerHTML=contenu('proj');if(pas.join('')=='hbhgdg')auto()}}avant=s},30);
+
+async function esp(deja){try{port=deja||await navigator.serial.requestPort();await port.open({baudRate:115200});$('bEsp').className='ok';log('ESP32 connecté');
+const r=port.readable.pipeThrough(new TextDecoderStream()).getReader();let buf='';
+while(true){const{value,done}=await r.read();if(done)break;buf+=value;const l=buf.split('\n');buf=l.pop();
+for(const x of l.map(y=>y.trim())){if(x=='STAR'&&etape==6){log('Étoile posée ! Valide après le cri « JOIE ».');envoyer('LED 1');cloche()}
+if(x=='HELP'){log('Les joueurs demandent de l’aide');$('bIndice').className='alerte';bip(440,.4)}}}}catch(e){$('bEsp').className='';log('ESP32 : '+e.message)}}
+async function envoyer(t){if(!port||!port.writable)return;const w=port.writable.getWriter();await w.write(new TextEncoder().encode(t+'\n'));w.releaseLock()}
+setInterval(()=>{const bloque=etape>1&&etape<7&&Date.now()-dernier>90000;$('bIndice').className=bloque?'alerte':''},5000);
+
+function montrer(t){consigne=t;$('etat').textContent=t||'Prêt.';rendre()}
+let cam={pts:[],vide:[],sol:[]},phase='',stable=0;
+try{cam=JSON.parse(localStorage.getItem('cam'))||cam}catch(e){}
+const vue=$('vue'),ctx=vue.getContext('2d',{willReadFrequently:true});
+async function camera(){try{const v=$('video');v.srcObject=await navigator.mediaDevices.getUserMedia({video:{width:1280,height:720}});await v.play();$('bCam').className='ok';garder('aCam',1)}catch(e){log('Caméra : '+e.message)}}
+function couleur([x,y]){const d=ctx.getImageData(x-6,y-6,12,12).data,m=[0,0,0];for(let i=0;i<d.length;i+=4)for(let k=0;k<3;k++)m[k]+=d[i+k]/144;return m}
+const ecart=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+function image(){const v=$('video');vue.width=v.videoWidth;vue.height=v.videoHeight;ctx.drawImage(v,0,0)}
+function calibrerCam(){if(!$('video').videoWidth)return log('Connecte d’abord la caméra.');cam={pts:[],vide:[],sol:[]};phase='cases';montrer('Retirez les jetons. Maître du jeu : cliquez sur la case 1 dans l’image.')}
+vue.onclick=e=>{if(phase!='cases')return;const r=vue.getBoundingClientRect(),p=[(e.clientX-r.left)*vue.width/r.width,(e.clientY-r.top)*vue.height/r.height];
+image();cam.pts.push(p);cam.vide.push(couleur(p));
+if(cam.pts.length<+$('nb').value)montrer('Cliquez sur la case '+(cam.pts.length+1)+' (jetons retirés).');else{phase='solution';montrer('Placez les jetons dans le BON ordre, retirez vos mains, puis « Enregistrer la solution ».')}};
+function solutionCam(){if(phase!='solution')return log('Calibre d’abord les cases.');image();cam.sol=cam.pts.map(couleur);phase='';
+try{localStorage.setItem('cam',JSON.stringify(cam))}catch(e){}
+montrer('Caméra prête ✔ Retirez et mélangez les jetons.');setTimeout(()=>montrer(''),3000)}
+setInterval(()=>{if(!$('video').videoWidth)return;image();
+const lues=cam.pts.map(couleur);
+const bons=cam.sol.length?lues.filter((c,i)=>{const d=ecart(c,cam.sol[i]);return d<70&&[...cam.sol,cam.vide[i]].every(a=>d<=ecart(c,a))}).length:0;
+ctx.strokeStyle='#ffc94d';ctx.lineWidth=4;cam.pts.forEach(([x,y],i)=>{ctx.strokeRect(x-10,y-10,20,20);ctx.fillStyle='#e4475b';ctx.font='bold 24px sans-serif';ctx.fillText(i+1,x-6,y-16)});
+$('vu').textContent=cam.sol.length?bons+' / '+cam.sol.length+' jetons bien placés':'À calibrer.';
+stable=(!phase&&etape==2&&cam.sol.length&&bons==cam.sol.length)?stable+1:0;
+if(stable==5)auto()},300);
+// réglages conservés après un rafraîchissement
+function garder(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+function lire(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}}
+for(const id of ['fois','sons','pause','nb']){const v=lire(id);if(v!==null)$(id).value=v;$(id).oninput=()=>garder(id,$(id).value)}
+const t=lire('tapis');if(t){carte=t;$('bTapis').className='ok'}
+if(lire('aCam'))camera();
+if(lire('aMidi'))midi();
+navigator.serial?.getPorts().then(p=>p[0]&&esp(p[0]));
+rendre();
+</script></body></html>
