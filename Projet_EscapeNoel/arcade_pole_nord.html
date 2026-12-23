@@ -177,7 +177,7 @@ function actifs(){const s=new Set();for(const p of navigator.getGamepads()){if(!
 function calibrer(){carte={};dernierAppuiTapis.clear();aCal=[...DIR];montrer('Tapis : appuyez sur la flèche '+aCal[0].toUpperCase())}
 setInterval(()=>{const s=actifs();for(const k of s){if(avant.has(k))continue;
 const maintenant=Date.now(), precedentAppui=dernierAppuiTapis.get(k);
-if(precedentAppui!==undefined && maintenant-precedentAppui<3000)continue;
+if(precedentAppui!==undefined && maintenant-precedentAppui<500)continue;
 dernierAppuiTapis.set(k,maintenant);
 log('Tapis : '+(carte[k] ? carte[k]+' ('+k+')' : k));
 
